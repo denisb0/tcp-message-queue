@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -25,16 +26,20 @@ func getServerCmd() *cobra.Command {
 				panic(err)
 			}
 
+			ctx, cancel := context.WithCancel(cmd.Context())
+			defer cancel()
+
 			quit := make(chan os.Signal, 1)
 			signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 			go func() {
 				<-quit
 				slog.Info("quit signal received")
 				srv.Stop()
+				cancel()
 			}()
 
 			// run server loop
-			if err := srv.Start(); err != nil {
+			if err := srv.Start(ctx); err != nil {
 				panic(err)
 			}
 		},

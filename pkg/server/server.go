@@ -1,15 +1,26 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/denisb0/interviews/tcp-message-queue/pkg/broker"
 )
 
 const serverType = "tcp"
+
+type MessageBroker interface {
+	RegisterPublisher(id string, eventsCh chan<- broker.Event) error
+	UnregisterPublisher(id string) error
+	RegisterSubscriber(id string, messagesCh chan<- broker.Message) error
+	UnregisterSubscriber(id string) error
+	PublishMessage(msg broker.Message) error
+}
 
 type Config struct {
 	PubPort int
@@ -20,8 +31,8 @@ type Server struct {
 	pubAddr        string
 	subAddr        string
 	stopCh         chan struct{}
-	pubConnCounter int64 // for unique conn names
-	subConnCounter int64 // for unique conn names
+	pubConnCounter atomic.Int64 // for unique conn names
+	subConnCounter atomic.Int64 // for unique conn names
 }
 
 func NewServer(cfg Config) (*Server, error) {
@@ -33,19 +44,26 @@ func NewServer(cfg Config) (*Server, error) {
 	return &s, nil
 }
 
-func (s *Server) pubConnHandler(conn net.Conn) {
-	defer conn.Close()
-	atomic.AddInt64(&s.pubConnCounter, 1)
-	slog.Info("new publisher connection accepted", "id", s.pubConnCounter, "address", conn.RemoteAddr().String())
+func (s *Server) pubConnHandler(ctx context.Context, conn net.Conn, br MessageBroker) {
+	connID := s.pubConnCounter.Add(1)
+	go func() {
+		defer conn.Close()
+
+		pubID := fmt.Sprintf("pub_%d", connID)
+		slog.Info("new publisher connection accepted", "id", pubID, "address", conn.RemoteAddr().String())
+		if err := RunPublisher(ctx, pubID, br, conn); err != nil {
+			slog.Error("publisher error", "error", err.Error())
+		}
+	}()
 }
 
-func (s *Server) subConnHandler(conn net.Conn) {
+func (s *Server) subConnHandler(ctx context.Context, conn net.Conn, br MessageBroker) {
 	defer conn.Close()
-	atomic.AddInt64(&s.subConnCounter, 1)
-	slog.Info("new subscriber connection accepted", "id", s.subConnCounter, "address", conn.RemoteAddr().String())
+	id := s.subConnCounter.Add(1)
+	slog.Info("new subscriber connection accepted", "id", id, "address", conn.RemoteAddr().String())
 }
 
-func startConnectionListener(addr string, connHandler func(net.Conn), wg *sync.WaitGroup) (func(), error) {
+func startConnectionListener(ctx context.Context, addr string, connHandler func(context.Context, net.Conn, MessageBroker), br MessageBroker, wg *sync.WaitGroup) (func(), error) {
 	defer wg.Done()
 	listener, err := net.Listen(serverType, addr)
 	if err != nil {
@@ -68,21 +86,23 @@ func startConnectionListener(addr string, connHandler func(net.Conn), wg *sync.W
 				continue
 			}
 
-			go connHandler(conn)
+			connHandler(ctx, conn, br)
 		}
 	}()
 
 	return closeFn, nil
 }
 
-func (s *Server) Start() error {
+func (s *Server) Start(ctx context.Context) error {
+	br := broker.NewBroker()
+
 	wg := sync.WaitGroup{}
 	wg.Add(2)
-	stopPubListener, err := startConnectionListener(s.pubAddr, s.pubConnHandler, &wg)
+	stopPubListener, err := startConnectionListener(ctx, s.pubAddr, s.pubConnHandler, br, &wg)
 	if err != nil {
 		return fmt.Errorf("failed to listen on %s: %v", s.pubAddr, err)
 	}
-	stopSubListener, err := startConnectionListener(s.subAddr, s.subConnHandler, &wg)
+	stopSubListener, err := startConnectionListener(ctx, s.subAddr, s.subConnHandler, br, &wg)
 	if err != nil {
 		return fmt.Errorf("failed to listen on %s: %v", s.subAddr, err)
 	}
