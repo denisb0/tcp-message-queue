@@ -15,27 +15,27 @@ func NewBroker() *Broker {
 	}
 }
 
-func (Broker) RegisterPublisher(id string, eventsCh chan<- Event) error {
+func (*Broker) RegisterPublisher(id string) (<-chan Event, error) {
 	// TODO implement me
 	panic("implement me")
 }
 
-func (Broker) UnregisterPublisher(id string) error {
+func (*Broker) UnregisterPublisher(id string) error {
 	// TODO implement me
 	panic("implement me")
 }
 
-func (Broker) RegisterSubscriber(id string, messagesCh chan<- Message) error {
+func (*Broker) RegisterSubscriber(id string) (<-chan Message, error) {
 	// TODO implement me
 	panic("implement me")
 }
 
-func (Broker) UnregisterSubscriber(id string) error {
+func (*Broker) UnregisterSubscriber(id string) error {
 	// TODO implement me
 	panic("implement me")
 }
 
-func (Broker) PublishMessage(msg Message) error {
+func (*Broker) PublishMessage(msg Message) error {
 	// TODO implement me
 	panic("implement me")
 }

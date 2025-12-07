@@ -12,15 +12,17 @@ import (
 	"github.com/denisb0/interviews/tcp-message-queue/pkg/broker"
 )
 
-const serverType = "tcp"
+//go:generate go tool mockgen -source=server.go -destination=mock/server_mock.go -package=serverMock -typed
 
 type MessageBroker interface {
-	RegisterPublisher(id string, eventsCh chan<- broker.Event) error
+	RegisterPublisher(id string) (<-chan broker.Event, error)
 	UnregisterPublisher(id string) error
-	RegisterSubscriber(id string, messagesCh chan<- broker.Message) error
+	RegisterSubscriber(id string) (<-chan broker.Message, error)
 	UnregisterSubscriber(id string) error
 	PublishMessage(msg broker.Message) error
 }
+
+const serverType = "tcp"
 
 type Config struct {
 	PubPort int
@@ -46,13 +48,18 @@ func NewServer(cfg Config) (*Server, error) {
 
 func (s *Server) pubConnHandler(ctx context.Context, conn net.Conn, br MessageBroker) {
 	connID := s.pubConnCounter.Add(1)
+	pubID := fmt.Sprintf("pub_%d", connID)
+	slog.Info("new publisher connection accepted", "id", pubID, "address", conn.RemoteAddr().String())
+	pubFn := NewConnPublisher(pubID, br, conn)
 	go func() {
-		defer conn.Close()
+		defer func() {
+			if err := conn.Close(); err != nil {
+				slog.Error("error closing connection", "err", err, "id", pubID)
+			}
+		}()
 
-		pubID := fmt.Sprintf("pub_%d", connID)
-		slog.Info("new publisher connection accepted", "id", pubID, "address", conn.RemoteAddr().String())
-		if err := RunPublisher(ctx, pubID, br, conn); err != nil {
-			slog.Error("publisher error", "error", err.Error())
+		if err := pubFn(ctx); err != nil {
+			slog.Error("publisher error", "err", err, "id", pubID)
 		}
 	}()
 }
@@ -64,7 +71,6 @@ func (s *Server) subConnHandler(ctx context.Context, conn net.Conn, br MessageBr
 }
 
 func startConnectionListener(ctx context.Context, addr string, connHandler func(context.Context, net.Conn, MessageBroker), br MessageBroker, wg *sync.WaitGroup) (func(), error) {
-	defer wg.Done()
 	listener, err := net.Listen(serverType, addr)
 	if err != nil {
 		return func() {}, fmt.Errorf("failed to listen on %s: %v", addr, err)
@@ -74,6 +80,8 @@ func startConnectionListener(ctx context.Context, addr string, connHandler func(
 	}
 
 	go func() {
+		defer wg.Done()
+
 		for {
 			conn, err := listener.Accept()
 			if err != nil {

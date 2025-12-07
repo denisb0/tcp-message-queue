@@ -6,61 +6,69 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"strings"
 
 	"github.com/denisb0/interviews/tcp-message-queue/pkg/broker"
 )
 
-func RunPublisher(ctx context.Context, id string, br MessageBroker, conn net.Conn) error {
-	eventsCh := make(chan broker.Event)
-	if err := br.RegisterPublisher(id, eventsCh); err != nil {
-		return fmt.Errorf("register publisher: %w", err)
-	}
-	defer br.UnregisterPublisher(id)
+func NewConnPublisher(id string, br MessageBroker, connReader io.Reader) func(context.Context) error {
 
-	messageCh := make(chan broker.Message)
-	errCh := make(chan error, 1)
+	return func(ctx context.Context) error {
 
-	// read from channel
-	go func() {
-		reader := bufio.NewReader(conn)
-		for {
-			messageStr, err := reader.ReadString('\n')
-			if err != nil {
-				errCh <- err
-				return
-			}
-			message := broker.Message(trimNewline(messageStr))
-			messageCh <- message
+		eventsCh, err := br.RegisterPublisher(id)
+		if err != nil {
+			return fmt.Errorf("register publisher error %w", err)
 		}
-	}()
 
-	for {
-		select {
-		case <-ctx.Done():
-			slog.Info("publisher context cancelled", "id", id)
-			return ctx.Err()
+		defer func() {
+			if err := br.UnregisterPublisher(id); err != nil {
+				slog.Error("unregister publisher error", "id", id, "err", err)
+			}
+		}()
 
-		case event := <-eventsCh:
-			slog.Debug("publisher received event", "id", id, "event", event)
+		messageCh := make(chan broker.Message)
+		errCh := make(chan error, 1)
+
+		// unblocking read from channel
+		go func() {
+			defer close(messageCh)
+
+			reader := bufio.NewReader(connReader)
+			for {
+				messageStr, err := reader.ReadString('\n')
+				if err != nil {
+					errCh <- err
+					return
+				}
+				message := broker.Message(trimNewline(messageStr))
+				messageCh <- message
+			}
+		}()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("publisher context cancelled: %w", ctx.Err())
+
+			case event := <-eventsCh:
+				slog.Info("publisher received event", "id", id, "event", event)
 			// event processing logic
 
-		case message := <-messageCh:
-			slog.Debug("publisher received message", "id", id, "message", message)
+			case message := <-messageCh:
+				slog.Info("publisher received message", "id", id, "message", message)
 
-			if err := br.PublishMessage(message); err != nil {
-				slog.Error("publisher publish error", "id", id)
+				if err := br.PublishMessage(message); err != nil {
+					slog.Error("publisher publish error", "id", id)
+				}
+			case err := <-errCh:
+				if err == io.EOF {
+					slog.Info("publisher client disconnected", "id", id)
+					err = nil
+				} else {
+					err = fmt.Errorf("connection read error %w", err)
+				}
+				return err
 			}
-
-		case err := <-errCh:
-			if err == io.EOF {
-				slog.Info("publisher client disconnected", "id", id, "address", conn.RemoteAddr())
-				err = nil
-			} else {
-				slog.Error("publisher read error", "id", id, "error", err)
-			}
-			return err
 		}
 	}
 }
