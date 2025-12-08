@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"sync"
@@ -46,31 +47,24 @@ func NewServer(cfg Config) (*Server, error) {
 	return &s, nil
 }
 
-func (s *Server) pubConnHandler(ctx context.Context, conn net.Conn, br MessageBroker) {
-	connID := s.pubConnCounter.Add(1)
-	pubID := fmt.Sprintf("pub_%d", connID)
-	slog.Info("new publisher connection accepted", "id", pubID, "address", conn.RemoteAddr().String())
-	pubFn := NewConnPublisher(pubID, br, conn)
-	go func() {
-		defer func() {
-			if err := conn.Close(); err != nil {
-				slog.Error("error closing connection", "err", err, "id", pubID)
+func newConnHandler(id int64, prefix string, br MessageBroker, worker func(context.Context, string, MessageBroker, io.ReadWriter) error) func(context.Context, net.Conn) {
+	handlerID := fmt.Sprintf("%s_%d", prefix, id)
+	return func(ctx context.Context, conn net.Conn) {
+		go func() {
+			defer func() {
+				if err := conn.Close(); err != nil {
+					slog.Error("error closing connection", "err", err, "id", handlerID)
+				}
+			}()
+
+			if err := worker(ctx, handlerID, br, conn); err != nil {
+				slog.Error("subscriber error", "err", err, "id", handlerID)
 			}
 		}()
-
-		if err := pubFn(ctx); err != nil {
-			slog.Error("publisher error", "err", err, "id", pubID)
-		}
-	}()
+	}
 }
 
-func (s *Server) subConnHandler(ctx context.Context, conn net.Conn, br MessageBroker) {
-	defer conn.Close()
-	id := s.subConnCounter.Add(1)
-	slog.Info("new subscriber connection accepted", "id", id, "address", conn.RemoteAddr().String())
-}
-
-func startConnectionListener(ctx context.Context, addr string, connHandler func(context.Context, net.Conn, MessageBroker), br MessageBroker, wg *sync.WaitGroup) (func(), error) {
+func startConnectionListener(ctx context.Context, addr string, connHandler func(context.Context, net.Conn), wg *sync.WaitGroup) (func(), error) {
 	listener, err := net.Listen(serverType, addr)
 	if err != nil {
 		return func() {}, fmt.Errorf("failed to listen on %s: %v", addr, err)
@@ -94,7 +88,7 @@ func startConnectionListener(ctx context.Context, addr string, connHandler func(
 				continue
 			}
 
-			connHandler(ctx, conn, br)
+			go connHandler(ctx, conn)
 		}
 	}()
 
@@ -106,11 +100,26 @@ func (s *Server) Start(ctx context.Context) error {
 
 	wg := sync.WaitGroup{}
 	wg.Add(2)
-	stopPubListener, err := startConnectionListener(ctx, s.pubAddr, s.pubConnHandler, br, &wg)
+	stopPubListener, err := startConnectionListener(ctx, s.pubAddr, newConnHandler(
+		s.pubConnCounter.Add(1),
+		"pub",
+		br,
+		func(ctx context.Context, id string, br MessageBroker, conn io.ReadWriter) error {
+			return PublisherWorker(ctx, id, br, conn)
+		},
+	), &wg)
 	if err != nil {
 		return fmt.Errorf("failed to listen on %s: %v", s.pubAddr, err)
 	}
-	stopSubListener, err := startConnectionListener(ctx, s.subAddr, s.subConnHandler, br, &wg)
+
+	stopSubListener, err := startConnectionListener(ctx, s.subAddr, newConnHandler(
+		s.subConnCounter.Add(1),
+		"sub",
+		br,
+		func(ctx context.Context, id string, br MessageBroker, conn io.ReadWriter) error {
+			return SubscriberWorker(ctx, id, br, conn)
+		},
+	), &wg)
 	if err != nil {
 		return fmt.Errorf("failed to listen on %s: %v", s.subAddr, err)
 	}

@@ -14,46 +14,34 @@ import (
 	"go.uber.org/mock/gomock"
 )
 
-// reader error
-
 type blockingReader struct {
-	blockCh chan struct{}
-	data    string
-	pos     int
-	blocked bool
-	readErr error
+	readCh chan string
+	errCh  chan error
 }
 
-func newBlockingReader(data string, readErr error) *blockingReader {
+func newBlockingReader() *blockingReader {
 	return &blockingReader{
-		blockCh: make(chan struct{}),
-		data:    data,
-		blocked: true,
-		readErr: readErr,
+		readCh: make(chan string),
+		errCh:  make(chan error),
 	}
 }
 
 func (b *blockingReader) Read(p []byte) (n int, err error) {
-	<-b.blockCh // block until unblocked
-
-	if b.readErr != nil {
-		return 0, b.readErr
+	select {
+	case msg := <-b.readCh:
+		n = copy(p, msg)
+		return n, nil
+	case err := <-b.errCh:
+		return 0, err
 	}
-
-	if b.pos >= len(b.data) {
-		return 0, io.EOF
-	}
-
-	n = copy(p, b.data[b.pos:])
-	b.pos += n
-	return n, nil
 }
 
-func (b *blockingReader) Unblock() {
-	if b.blocked {
-		close(b.blockCh)
-		b.blocked = false
-	}
+func (b *blockingReader) write(s string) {
+	b.readCh <- s + "\n"
+}
+
+func (b *blockingReader) err(err error) {
+	b.errCh <- err
 }
 
 func TestPublisher_RegisterError(t *testing.T) {
@@ -63,11 +51,9 @@ func TestPublisher_RegisterError(t *testing.T) {
 	defer ctrl.Finish()
 	brokerMock := serverMock.NewMockMessageBroker(ctrl)
 
-	pubFn := server.NewConnPublisher(testID, brokerMock, nil)
-
 	brokerMock.EXPECT().RegisterPublisher(testID).Return(nil, errors.New("register error"))
 
-	assert.Error(t, pubFn(context.Background()))
+	assert.Error(t, server.PublisherWorker(context.Background(), testID, brokerMock, nil))
 }
 
 func TestPublisher_ContextCancellation(t *testing.T) {
@@ -77,9 +63,7 @@ func TestPublisher_ContextCancellation(t *testing.T) {
 	defer ctrl.Finish()
 	brokerMock := serverMock.NewMockMessageBroker(ctrl)
 
-	br := newBlockingReader("test message\n", nil)
-
-	pubFn := server.NewConnPublisher(testID, brokerMock, br)
+	rdr := newBlockingReader()
 
 	eventsCh := make(chan broker.Event)
 	brokerMock.EXPECT().RegisterPublisher(testID).Return(eventsCh, nil)
@@ -89,7 +73,7 @@ func TestPublisher_ContextCancellation(t *testing.T) {
 
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- pubFn(ctx)
+		errCh <- server.PublisherWorker(ctx, testID, brokerMock, rdr)
 	}()
 
 	// Cancel context while read is blocked
@@ -106,9 +90,33 @@ func TestPublisher_EventReceived(t *testing.T) {
 	defer ctrl.Finish()
 	brokerMock := serverMock.NewMockMessageBroker(ctrl)
 
-	br := newBlockingReader("test message\n", nil)
+	rdr := newBlockingReader()
 
-	pubFn := server.NewConnPublisher(testID, brokerMock, br)
+	eventsCh := make(chan broker.Event)
+	brokerMock.EXPECT().RegisterPublisher(testID).Return(eventsCh, nil)
+	brokerMock.EXPECT().UnregisterPublisher(testID).Return(nil)
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- server.PublisherWorker(context.Background(), testID, brokerMock, rdr)
+	}()
+
+	// Send an event to verify event handling
+	eventsCh <- "test-event"
+	rdr.err(io.EOF)
+
+	err := <-errCh
+	assert.NoError(t, err)
+}
+
+func TestPublisher_MessageReceived(t *testing.T) {
+	testID := "test_id"
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+	brokerMock := serverMock.NewMockMessageBroker(ctrl)
+
+	rdr := newBlockingReader()
 
 	eventsCh := make(chan broker.Event)
 	brokerMock.EXPECT().RegisterPublisher(testID).Return(eventsCh, nil)
@@ -117,13 +125,11 @@ func TestPublisher_EventReceived(t *testing.T) {
 
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- pubFn(context.Background())
+		errCh <- server.PublisherWorker(context.Background(), testID, brokerMock, rdr)
 	}()
 
-	// Send an event to verify event handling
-	eventsCh <- "test-event"
-
-	br.Unblock()
+	rdr.write("test message")
+	rdr.err(io.EOF)
 
 	err := <-errCh
 	assert.NoError(t, err)
@@ -137,9 +143,7 @@ func TestPublisher_ReadError(t *testing.T) {
 	brokerMock := serverMock.NewMockMessageBroker(ctrl)
 
 	readErr := errors.New("read error")
-	br := newBlockingReader("test message\n", readErr)
-
-	pubFn := server.NewConnPublisher(testID, brokerMock, br)
+	rdr := newBlockingReader()
 
 	eventsCh := make(chan broker.Event)
 	brokerMock.EXPECT().RegisterPublisher(testID).Return(eventsCh, nil)
@@ -147,10 +151,10 @@ func TestPublisher_ReadError(t *testing.T) {
 
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- pubFn(context.Background())
+		errCh <- server.PublisherWorker(context.Background(), testID, brokerMock, rdr)
 	}()
 
-	br.Unblock()
+	rdr.err(readErr)
 
 	err := <-errCh
 	assert.ErrorIs(t, err, readErr)
