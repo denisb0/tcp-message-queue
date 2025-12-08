@@ -47,7 +47,10 @@ func TestSubscriber_Success(t *testing.T) {
 	brokerMock.EXPECT().UnregisterSubscriber(testID).Return(nil)
 
 	writerMock := &MockWriter{}
-	writerMock.On("Write", []byte(testMessage)).Return(len(testMessage), nil)
+	writeDone := make(chan struct{})
+	writerMock.On("Write", []byte(testMessage)).Return(len(testMessage), nil).Run(func(_ mock.Arguments) {
+		close(writeDone)
+	})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
@@ -56,6 +59,7 @@ func TestSubscriber_Success(t *testing.T) {
 	}()
 
 	msgCh <- testMessage
+	<-writeDone // wait for write to happen
 
 	cancel()
 	err := <-errCh

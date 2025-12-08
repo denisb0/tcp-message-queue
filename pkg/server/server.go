@@ -95,9 +95,7 @@ func startConnectionListener(ctx context.Context, addr string, connHandler func(
 	return closeFn, nil
 }
 
-func (s *Server) Start(ctx context.Context) error {
-	br := broker.NewBroker()
-
+func (s *Server) Start(ctx context.Context, br MessageBroker) error {
 	wg := sync.WaitGroup{}
 	wg.Add(2)
 	stopPubListener, err := startConnectionListener(ctx, s.pubAddr, newConnHandler(
