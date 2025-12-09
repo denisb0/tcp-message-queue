@@ -14,3 +14,35 @@ Your code will be evaluated based on it’s readability, maintainability, robust
 ## Assumptions and design decisions
 * Message format was chosen as a newline delimited strings for simplicity.
 * Non-blocking message delivery (dropping messages if channel full) for design and implementation simplicity
+
+## Building and Running
+
+### Build
+```bash
+make build
+```
+
+### Testing
+Run unit tests:
+```bash
+make test-unit
+```
+
+Run integration tests:
+```bash
+make test-integ
+```
+
+
+### Running
+
+Start the server with custom ports:
+```bash
+make run PUB_PORT=9090 SUB_PORT=9091
+```
+
+Run publisher/subscriber with custom ports:
+```bash
+make run-pub PUB_PORT=9090
+make run-sub SUB_PORT=9091
+```

@@ -21,6 +21,8 @@ func main() {
 
 	rootCmd.AddCommand(
 		getServerCmd(),
+		getPublisherCmd(),
+		getSubscriberCmd(),
 	)
 
 	if err := rootCmd.Execute(); err != nil {
