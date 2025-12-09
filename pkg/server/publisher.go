@@ -8,7 +8,7 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/denisb0/interviews/tcp-message-queue/pkg/broker"
+	"github.com/denisb0/tcp-message-queue/pkg/broker"
 )
 
 func PublisherWorker(ctx context.Context, id string, br MessageBroker, connReader io.Reader) error {

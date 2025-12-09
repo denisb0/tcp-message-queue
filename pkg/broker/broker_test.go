@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/denisb0/interviews/tcp-message-queue/pkg/broker"
-	"github.com/denisb0/interviews/tcp-message-queue/pkg/buffer"
+	"github.com/denisb0/tcp-message-queue/pkg/broker"
+	"github.com/denisb0/tcp-message-queue/pkg/buffer"
 	"github.com/stretchr/testify/assert"
 )
 

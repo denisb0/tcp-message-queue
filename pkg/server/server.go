@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/denisb0/interviews/tcp-message-queue/pkg/broker"
+	"github.com/denisb0/tcp-message-queue/pkg/broker"
 )
 
 //go:generate go tool mockgen -source=server.go -destination=mock/server_mock.go -package=serverMock -typed

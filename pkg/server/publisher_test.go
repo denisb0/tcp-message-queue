@@ -8,9 +8,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/denisb0/interviews/tcp-message-queue/pkg/broker"
-	"github.com/denisb0/interviews/tcp-message-queue/pkg/server"
-	serverMock "github.com/denisb0/interviews/tcp-message-queue/pkg/server/mock"
+	"github.com/denisb0/tcp-message-queue/pkg/broker"
+	"github.com/denisb0/tcp-message-queue/pkg/server"
+	serverMock "github.com/denisb0/tcp-message-queue/pkg/server/mock"
 	"go.uber.org/mock/gomock"
 )
 

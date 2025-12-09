@@ -1,4 +1,4 @@
-module github.com/denisb0/interviews/tcp-message-queue
+module github.com/denisb0/tcp-message-queue
 
 go 1.25.1
 

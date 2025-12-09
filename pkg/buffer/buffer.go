@@ -4,7 +4,7 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/denisb0/interviews/tcp-message-queue/pkg/broker"
+	"github.com/denisb0/tcp-message-queue/pkg/broker"
 )
 
 type Buffer struct {

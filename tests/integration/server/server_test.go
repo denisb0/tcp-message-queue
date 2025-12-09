@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/denisb0/interviews/tcp-message-queue/pkg/broker"
-	"github.com/denisb0/interviews/tcp-message-queue/pkg/buffer"
-	"github.com/denisb0/interviews/tcp-message-queue/pkg/server"
-	"github.com/denisb0/interviews/tcp-message-queue/tests/testutil"
+	"github.com/denisb0/tcp-message-queue/pkg/broker"
+	"github.com/denisb0/tcp-message-queue/pkg/buffer"
+	"github.com/denisb0/tcp-message-queue/pkg/server"
+	"github.com/denisb0/tcp-message-queue/tests/testutil"
 	"github.com/stretchr/testify/suite"
 )
 

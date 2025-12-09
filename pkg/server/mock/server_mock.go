@@ -12,7 +12,7 @@ package serverMock
 import (
 	reflect "reflect"
 
-	broker "github.com/denisb0/interviews/tcp-message-queue/pkg/broker"
+	broker "github.com/denisb0/tcp-message-queue/pkg/broker"
 	gomock "go.uber.org/mock/gomock"
 )
 

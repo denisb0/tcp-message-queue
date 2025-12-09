@@ -7,9 +7,9 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/denisb0/interviews/tcp-message-queue/pkg/broker"
-	"github.com/denisb0/interviews/tcp-message-queue/pkg/buffer"
-	"github.com/denisb0/interviews/tcp-message-queue/pkg/server"
+	"github.com/denisb0/tcp-message-queue/pkg/broker"
+	"github.com/denisb0/tcp-message-queue/pkg/buffer"
+	"github.com/denisb0/tcp-message-queue/pkg/server"
 	"github.com/spf13/cobra"
 )
 
