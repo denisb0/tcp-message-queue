@@ -12,4 +12,5 @@ Server specifications:
 Your code will be evaluated based on it’s readability, maintainability, robustness, documentation and test coverage. Make sure to use git for version control and separate your code chunks into meaningful commits, since your git skills will also be evaluated
 
 ## Assumptions and design decisions
-* 
+* Message format was chosen as a newline delimited strings for simplicity.
+* Non-blocking message delivery (dropping messages if channel full) for design and implementation simplicity
