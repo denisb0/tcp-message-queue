@@ -58,10 +58,10 @@ func (br *Broker) UnregisterPublisher(id string) error {
 	defer br.mu.Unlock()
 
 	pubCh, ok := br.publishers[id]
-	if !ok {
+	if ok {
 		close(pubCh)
+		delete(br.publishers, id)
 	}
-	delete(br.publishers, id)
 	return nil
 }
 
@@ -69,7 +69,7 @@ func (br *Broker) RegisterSubscriber(id string) (<-chan Message, error) {
 	br.mu.Lock()
 
 	if _, ok := br.subscribers[id]; ok {
-		return nil, fmt.Errorf("publisher %s already registered", id)
+		return nil, fmt.Errorf("subscriber %s already registered", id)
 	}
 
 	ch := make(chan Message, br.chanBufferSize)
@@ -85,12 +85,16 @@ func (br *Broker) UnregisterSubscriber(id string) error {
 	br.mu.Lock()
 
 	subCh, ok := br.subscribers[id]
-	if !ok {
+	if ok {
 		close(subCh)
+		delete(br.subscribers, id)
 	}
-	delete(br.subscribers, id)
 
 	br.mu.Unlock()
+
+	if !ok {
+		return nil
+	}
 
 	br.sendEvent(SubscriberDisconnected)
 	if len(br.subscribers) == 0 {
@@ -181,11 +185,13 @@ func (br *Broker) shutdown() {
 	for _, ch := range br.subscribers {
 		close(ch)
 	}
+	br.subscribers = nil
 	slog.Info("closed subscriber channels")
 
 	for _, ch := range br.publishers {
 		close(ch)
 	}
+	br.publishers = nil
 	slog.Info("closed publisher channels")
 
 	slog.Info("shutdown complete")

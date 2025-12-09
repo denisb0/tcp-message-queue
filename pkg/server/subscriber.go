@@ -23,15 +23,16 @@ func SubscriberWorker(ctx context.Context, id string, br MessageBroker, connWrit
 	for {
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("subscriber context cancelled: %w", ctx.Err())
+			slog.Info("subscriber context cancelled", "ctx_err", ctx.Err())
+			return nil
 
 		case message := <-messageCh:
-			slog.Info("subscriber received message", "id", id, "message", message)
-
-			_, err := connWriter.Write([]byte(message))
+			_, err := connWriter.Write([]byte(message + "\n")) // newline delimited to follow the same format as publish receiver
 			if err != nil {
+				slog.Info("subscriber write failed, disconnecting", "id", id, "err", err)
 				return fmt.Errorf("subscriber write message error %w", err)
 			}
+			slog.Info("subscriber received message", "id", id, "message", message)
 		}
 	}
 }

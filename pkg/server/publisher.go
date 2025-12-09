@@ -47,7 +47,8 @@ func PublisherWorker(ctx context.Context, id string, br MessageBroker, connReade
 	for {
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("publisher context cancelled: %w", ctx.Err())
+			slog.Info("publisher context cancelled", "ctx_err", ctx.Err())
+			return nil
 
 		case event := <-eventsCh:
 			slog.Info("publisher received event", "id", id, "event", event)

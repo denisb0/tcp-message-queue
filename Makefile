@@ -15,6 +15,9 @@ build:
 test-unit:
 	go test -v -race -cover ./...
 
+test-integ:
+	go test -v -race -tags=integ -timeout=30s ./tests/integration/...
+
 run: build
 	$(BINARY_PATH) server
 

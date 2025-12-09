@@ -25,7 +25,8 @@ func getServerCmd() *cobra.Command {
 				SubPort: subPort,
 			})
 			if err != nil {
-				panic(err)
+				slog.Error(err.Error())
+				os.Exit(1)
 			}
 
 			ctx, cancel := context.WithCancel(cmd.Context())
@@ -36,7 +37,6 @@ func getServerCmd() *cobra.Command {
 			go func() {
 				<-quit
 				slog.Info("quit signal received")
-				srv.Stop()
 				cancel()
 			}()
 
@@ -45,7 +45,8 @@ func getServerCmd() *cobra.Command {
 			go br.Run(ctx)
 			// run server loop
 			if err := srv.Start(ctx, br); err != nil {
-				panic(err)
+				slog.Error(err.Error())
+				os.Exit(1)
 			}
 		},
 	}

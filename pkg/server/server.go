@@ -33,7 +33,6 @@ type Config struct {
 type Server struct {
 	pubAddr        string
 	subAddr        string
-	stopCh         chan struct{}
 	pubConnCounter atomic.Int64 // for unique conn names
 	subConnCounter atomic.Int64 // for unique conn names
 }
@@ -42,14 +41,14 @@ func NewServer(cfg Config) (*Server, error) {
 	s := Server{
 		pubAddr: fmt.Sprintf(":%d", cfg.PubPort),
 		subAddr: fmt.Sprintf(":%d", cfg.SubPort),
-		stopCh:  make(chan struct{}),
 	}
 	return &s, nil
 }
 
-func newConnHandler(id int64, prefix string, br MessageBroker, worker func(context.Context, string, MessageBroker, io.ReadWriter) error) func(context.Context, net.Conn) {
-	handlerID := fmt.Sprintf("%s_%d", prefix, id)
-	return func(ctx context.Context, conn net.Conn) {
+func newConnHandler(prefix string, br MessageBroker, worker func(context.Context, string, MessageBroker, io.ReadWriter) error) func(context.Context, int, net.Conn) {
+	return func(ctx context.Context, id int, conn net.Conn) {
+		handlerID := fmt.Sprintf("%s_%d", prefix, id)
+
 		go func() {
 			defer func() {
 				if err := conn.Close(); err != nil {
@@ -64,7 +63,7 @@ func newConnHandler(id int64, prefix string, br MessageBroker, worker func(conte
 	}
 }
 
-func startConnectionListener(ctx context.Context, addr string, connHandler func(context.Context, net.Conn), wg *sync.WaitGroup) (func(), error) {
+func startConnectionListener(ctx context.Context, addr string, connHandler func(context.Context, int, net.Conn), wg *sync.WaitGroup) (func(), error) {
 	listener, err := net.Listen(serverType, addr)
 	if err != nil {
 		return func() {}, fmt.Errorf("failed to listen on %s: %v", addr, err)
@@ -75,6 +74,8 @@ func startConnectionListener(ctx context.Context, addr string, connHandler func(
 
 	go func() {
 		defer wg.Done()
+
+		var connCounter int
 
 		for {
 			conn, err := listener.Accept()
@@ -88,7 +89,9 @@ func startConnectionListener(ctx context.Context, addr string, connHandler func(
 				continue
 			}
 
-			go connHandler(ctx, conn)
+			connCounter++
+
+			go connHandler(ctx, connCounter, conn)
 		}
 	}()
 
@@ -99,7 +102,6 @@ func (s *Server) Start(ctx context.Context, br MessageBroker) error {
 	wg := sync.WaitGroup{}
 	wg.Add(2)
 	stopPubListener, err := startConnectionListener(ctx, s.pubAddr, newConnHandler(
-		s.pubConnCounter.Add(1),
 		"pub",
 		br,
 		func(ctx context.Context, id string, br MessageBroker, conn io.ReadWriter) error {
@@ -111,7 +113,6 @@ func (s *Server) Start(ctx context.Context, br MessageBroker) error {
 	}
 
 	stopSubListener, err := startConnectionListener(ctx, s.subAddr, newConnHandler(
-		s.subConnCounter.Add(1),
 		"sub",
 		br,
 		func(ctx context.Context, id string, br MessageBroker, conn io.ReadWriter) error {
@@ -124,7 +125,8 @@ func (s *Server) Start(ctx context.Context, br MessageBroker) error {
 
 	slog.Info("server started", "publishers address", s.pubAddr, "subscribers address", s.subAddr)
 
-	<-s.stopCh
+	<-ctx.Done()
+	slog.Info("server stopping", "reason", ctx.Err())
 
 	// shutdown
 	stopPubListener()
@@ -143,8 +145,4 @@ func (s *Server) Start(ctx context.Context, br MessageBroker) error {
 		slog.Info("Graceful shutdown timeout: Listener(s) goroutine may be stuck.")
 	}
 	return nil
-}
-
-func (s *Server) Stop() {
-	s.stopCh <- struct{}{}
 }

@@ -48,7 +48,7 @@ func TestSubscriber_Success(t *testing.T) {
 
 	writerMock := &MockWriter{}
 	writeDone := make(chan struct{})
-	writerMock.On("Write", []byte(testMessage)).Return(len(testMessage), nil).Run(func(_ mock.Arguments) {
+	writerMock.On("Write", []byte(testMessage+"\n")).Return(len(testMessage), nil).Run(func(_ mock.Arguments) {
 		close(writeDone)
 	})
 
@@ -63,7 +63,7 @@ func TestSubscriber_Success(t *testing.T) {
 
 	cancel()
 	err := <-errCh
-	assert.ErrorContains(t, err, "context cancelled")
+	assert.NoError(t, err) // error not returned on context cancel
 	writerMock.AssertExpectations(t)
 }
 
@@ -80,7 +80,7 @@ func TestSubscriber_WriteError(t *testing.T) {
 	brokerMock.EXPECT().UnregisterSubscriber(testID).Return(nil)
 
 	writerMock := &MockWriter{}
-	writerMock.On("Write", []byte(testMessage)).Return(0, errors.New("write error"))
+	writerMock.On("Write", []byte(testMessage+"\n")).Return(0, errors.New("write error"))
 
 	errCh := make(chan error, 1)
 	go func() {
